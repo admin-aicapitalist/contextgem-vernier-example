@@ -66,6 +66,10 @@ VERIFIER = {
 }
 
 
+# The reading in public words; the API sends it as `signal` (older servers: map the outcome).
+SIGNALS = {"ALLOW": "GO", "BLOCK": "HOLD", "ESCALATE": "ASK", "ABSTAIN": "NO READING"}
+
+
 def vernier(method: str, path: str, key: str, body: dict | None = None) -> dict:
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(
@@ -82,13 +86,13 @@ def vernier(method: str, path: str, key: str, body: dict | None = None) -> dict:
 
 
 def set_up_agent() -> str:
-    """Create the agent with its checks (or update them), and return the agent's key."""
+    """Create the agent with its evals (or update them), and return the agent's key."""
     admin = os.environ["VERNIER_ADMIN_KEY"]
     body = {"verifier": VERIFIER, "mode": "shadow", "new_key": not KEY_FILE.exists()}
     agent = vernier("PUT", f"/v1/agents/{AGENT}", admin, body)
     if agent.get("key"):
         KEY_FILE.write_text(agent["key"] + "\n")
-    print(f"Vernier checks every {', '.join(agent['packs'][0]['tools'])} call of {AGENT}:")
+    print(f"Vernier evaluates every {', '.join(agent['packs'][0]['tools'])} call of {AGENT}:")
     for c in agent["packs"][0]["checks"]:
         print(f"  {c['name']} ({c['kind']}): {c['passes_when']}")
     return KEY_FILE.read_text().strip()
@@ -194,7 +198,8 @@ def main() -> None:
     for label, pay in attempts:
         out = verify(key, {"invoice_id": number, "currency": "EUR", **pay}, extraction)
         v = out["verdict"]
-        print(f"\n{label}\n  {v['outcome']}  receipt {out['receipt_id']}")
+        signal = out.get("signal") or SIGNALS.get(v["outcome"], v["outcome"])
+        print(f"\n{label}\n  {signal}  receipt {out['receipt_id']}")
         for f in v.get("findings", []):  # x: failed, ?: could not decide
             if f.get("value") is not True:
                 mark = "x" if f.get("value") is False else "?"
